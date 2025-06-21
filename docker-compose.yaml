@@ -1,0 +1,113 @@
+version: "3.8"
+
+services:
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    environment:
+      - KAFKA_CFG_NODE_ID=1
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_KRAFT_CLUSTER_ID=kraft-cluster-12345
+      - ALLOW_PLAINTEXT_LISTENER=yes
+    ports:
+      - "9092:9092"
+
+  kafka-tools:
+    image: bitnami/kafka:latest
+    container_name: kafka-tools
+    entrypoint: sleep infinity
+    depends_on:
+      - kafka
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg14
+    container_name: timescaledb
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: air_traffic
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+
+  spark:
+    build: ./spark
+    container_name: spark
+    depends_on:
+      - kafka
+    environment:
+      - SPARK_MODE=master
+    volumes:
+      - ./spark-jobs:/opt/app 
+      - ./spark-jobs:/opt/spark-jobs
+
+  opensky-fetcher:
+    build: ./opensky-fetcher
+    container_name: opensky-fetcher
+    depends_on:
+      - kafka
+
+  stream-processor:
+    build:
+      context: .
+      dockerfile: spark-jobs/Dockerfile.stream
+    volumes:
+      - .:/opt/app
+    depends_on:
+      - spark
+      - timescaledb
+    entrypoint: ["bash", "-c", "while true; do spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.2.27 /opt/app/spark-jobs/read_kafka_with_velocity_geofencing_anomaly.py; sleep 30; done"]
+
+  db-writer:
+    build:
+      context: .
+      dockerfile: spark-jobs/Dockerfile.dbwriter
+    volumes:
+      - .:/opt/app
+    depends_on:
+      - spark
+      - timescaledb
+    entrypoint: ["bash", "-c", "while true; do spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.2.27 /opt/app/spark-jobs/write_to_timescaledb.py; sleep 120; done"]
+
+  zscore-detector:
+    build:
+      context: ./spark-jobs
+      dockerfile: Dockerfile.zscore
+    volumes:
+      - ./spark-jobs:/opt/app
+    depends_on:
+      - spark
+      - timescaledb
+    entrypoint: ["bash", "-c", "while true; do spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.2.27 /opt/app/zscore_anomaly_detector.py; sleep 120; done"]
+
+  dbscan-detector:
+    build:
+      context: ./spark-jobs
+      dockerfile: Dockerfile.dbscan
+    volumes:
+      - ./spark-jobs:/opt/app
+    depends_on:
+      - spark
+      - timescaledb
+    entrypoint: ["bash", "-c", "while true; do spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.2.27 /opt/app/dbscan_anomaly_detector.py; sleep 300; done"]
+
+  visualizer:
+    build: ./visualizer
+    ports:
+      - "8501:8501"
+    depends_on:
+      - timescaledb
+
+
+volumes:
+  timescale-data:
+
+
+ 

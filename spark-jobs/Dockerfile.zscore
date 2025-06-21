@@ -1,0 +1,11 @@
+FROM bitnami/spark:3.5.0
+
+
+USER root
+
+# Create app directory
+RUN mkdir -p /opt/app
+WORKDIR /opt/app
+
+# Copy the anomaly detection script
+COPY zscore_anomaly_detector.py /opt/app/

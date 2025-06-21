@@ -1,0 +1,6 @@
+streamlit
+psycopg2-binary
+pandas
+pydeck
+confluent_kafka
+altair

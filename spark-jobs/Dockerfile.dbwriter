@@ -1,0 +1,10 @@
+FROM bitnami/spark:3.5.0
+
+
+USER root
+
+RUN mkdir -p /opt/app
+WORKDIR /opt/app
+
+# Install dependencies if needed (e.g., PostgreSQL JDBC already covered by --packages)
+COPY spark-jobs/write_to_timescaledb.py /opt/app/

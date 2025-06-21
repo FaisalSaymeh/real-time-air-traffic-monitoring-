@@ -1,0 +1,15 @@
+FROM bitnami/spark:3.5.0
+
+
+USER root
+
+RUN mkdir -p /opt/app
+WORKDIR /opt/app
+
+# Install scikit-learn
+RUN pip install scikit-learn
+
+# Copy the script
+COPY dbscan_anomaly_detector.py /opt/app/
+
+COPY jars/postgresql-42.2.27.jar /opt/jars/
